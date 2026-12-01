@@ -65,19 +65,22 @@ class NeuralModel(
 
     fun train(
         text: String,
-        epochs: Int = 5,
+        epochs: Long = 5L,
         learningRate: Float = 0.03f,
-        onEpoch: ((epoch: Int, trainLoss: Float, validationLoss: Float) -> Unit)? = null
+        onEpoch: ((epoch: Long, trainLoss: Float, validationLoss: Float) -> Unit)? = null
     ): Float {
         // Conservative CPU cap for this legacy character model.
         val clean = text.take(20_000)
+        require(epochs >= 1L) { "Epochs must be at least 1" }
+        require(learningRate.isFinite() && learningRate > 0f) { "Learning rate must be a positive finite number" }
         if (clean.length < 20) return 0f
         val split = (clean.length * 0.9f).toInt().coerceIn(2, clean.length - 2)
         val trainEnd = split - 1
         val validationStart = split
         var finalLoss = Float.POSITIVE_INFINITY
 
-        repeat(epochs.coerceIn(1, 20)) { epoch ->
+        var epoch = 1L
+        while (epoch <= epochs) {
             var trainLossSum = 0.0
             var trainCount = 0
             for (i in 0 until trainEnd) {
@@ -107,7 +110,9 @@ class NeuralModel(
             finalLoss = (trainLossSum / trainCount.coerceAtLeast(1)).toFloat()
             lastLoss = finalLoss
             lastValidationLoss = (validationLossSum / validationCount.coerceAtLeast(1)).toFloat()
-            onEpoch?.invoke(epoch + 1, lastLoss, lastValidationLoss)
+            onEpoch?.invoke(epoch, lastLoss, lastValidationLoss)
+            if (epoch == Long.MAX_VALUE) break
+            epoch++
         }
         return finalLoss
     }
