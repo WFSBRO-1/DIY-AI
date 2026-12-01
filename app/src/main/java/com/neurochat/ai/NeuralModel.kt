@@ -23,6 +23,8 @@ class NeuralModel(
         private set
     var lastLoss: Float = 0f
         private set
+    var lastValidationLoss: Float = 0f
+        private set
 
     private fun index(c: Char): Int = when (c) {
         in ' '..'~' -> c.code - 32
@@ -65,21 +67,25 @@ class NeuralModel(
         text: String,
         epochs: Int = 5,
         learningRate: Float = 0.03f,
-        onEpoch: ((epoch: Int, meanLoss: Float) -> Unit)? = null
+        onEpoch: ((epoch: Int, trainLoss: Float, validationLoss: Float) -> Unit)? = null
     ): Float {
-        // This legacy character model is intentionally bounded to keep training responsive on phones.
-        val clean = text.take(5000)
-        if (clean.length < 2) return 0f
+        // Conservative CPU cap for this legacy character model.
+        val clean = text.take(20_000)
+        if (clean.length < 20) return 0f
+        val split = (clean.length * 0.9f).toInt().coerceIn(2, clean.length - 2)
+        val trainEnd = split - 1
+        val validationStart = split
         var finalLoss = Float.POSITIVE_INFINITY
+
         repeat(epochs.coerceIn(1, 20)) { epoch ->
-            var epochLoss = 0.0
-            var count = 0
-            for (i in 0 until clean.length - 1) {
+            var trainLossSum = 0.0
+            var trainCount = 0
+            for (i in 0 until trainEnd) {
                 val input = index(clean[i])
                 val target = index(clean[i + 1])
                 val probs = probabilities(input)
-                epochLoss += -ln(probs[target].coerceAtLeast(1e-8f).toDouble())
-                count++
+                trainLossSum += -ln(probs[target].coerceAtLeast(1e-8f).toDouble())
+                trainCount++
                 val offset = input * vocabSize
                 for (j in 0 until vocabSize) {
                     val grad = probs[j] - if (j == target) 1f else 0f
@@ -88,9 +94,20 @@ class NeuralModel(
                 }
                 trainingSteps++
             }
-            finalLoss = (epochLoss / count.coerceAtLeast(1)).toFloat()
+
+            var validationLossSum = 0.0
+            var validationCount = 0
+            for (i in validationStart until clean.length - 1) {
+                val probs = probabilities(index(clean[i]))
+                val target = index(clean[i + 1])
+                validationLossSum += -ln(probs[target].coerceAtLeast(1e-8f).toDouble())
+                validationCount++
+            }
+
+            finalLoss = (trainLossSum / trainCount.coerceAtLeast(1)).toFloat()
             lastLoss = finalLoss
-            onEpoch?.invoke(epoch + 1, finalLoss)
+            lastValidationLoss = (validationLossSum / validationCount.coerceAtLeast(1)).toFloat()
+            onEpoch?.invoke(epoch + 1, lastLoss, lastValidationLoss)
         }
         return finalLoss
     }
@@ -127,6 +144,7 @@ class NeuralModel(
             .put("vocab", vocabSize)
             .put("steps", trainingSteps)
             .put("loss", lastLoss.toDouble())
+            .put("validation_loss", lastValidationLoss.toDouble())
             .put("weights", Base64.encodeToString(bytes, Base64.NO_WRAP))
             .toString()
     }
@@ -145,6 +163,7 @@ class NeuralModel(
             return NeuralModel(obj.optString("name", "Импортированная AI"), vocab, w, b).also {
                 it.trainingSteps = steps
                 it.lastLoss = obj.optDouble("loss", 0.0).toFloat()
+                it.lastValidationLoss = obj.optDouble("validation_loss", 0.0).toFloat()
             }
         }
     }
