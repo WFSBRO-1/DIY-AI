@@ -10,6 +10,9 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -446,35 +449,56 @@ class MainActivity : Activity() {
             }
         }
         page.addView(section("ОБУЧЕНИЕ", "Активная модель: " + bot.name), params(22))
-        page.addView(text("Экспериментальный символьный движок 0.1. Это настоящее обновление его весов, но пока НЕ Transformer и НЕ полноценная LLM. За один запуск обрабатывается до 20 000 символов. Данные делятся на 90% обучения и 10% проверки.", 13, muted), params(6))
+        page.addView(text("Экспериментальный символьный движок 0.1. Количество эпох и Learning Rate больше не ограничены фиксированным диапазоном. Это всё ещё символьная модель, не Transformer.", 13, muted), params(6))
         val settings = card()
-        settings.addView(text("ЭПОХИ (1–20)", 12, accent, true))
-        val epochsField = edit("5", "Количество эпох").apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        settings.addView(text("ЭПОХИ", 12, accent, true))
+        val epochsField = edit("20", "Например: 20 или 1000").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
         settings.addView(epochsField, params(6))
-        settings.addView(text("LEARNING RATE (0.001–0.2)", 12, accent, true).apply { setPadding(0, dp(12), 0, 0) })
-        val rateField = edit("0.03", "Learning rate").apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        settings.addView(text("LEARNING RATE", 12, accent, true).apply { setPadding(0, dp(12), 0, 0) })
+        val rateField = edit("0.03", "Любое положительное число, например 0.03").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
         settings.addView(rateField, params(6))
         page.addView(settings, params(12))
-        val stats = text("Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nTrain loss: ${"%.4f".format(model.lastLoss)}\nValidation loss: ${"%.4f".format(model.lastValidationLoss)}", 13, white)
+
+        val stats = text("Параметров: 26 406\\nШагов обучения: ${model.trainingSteps}\\nTrain loss: ${"%.4f".format(model.lastLoss)}\\nValidation loss: ${"%.4f".format(model.lastValidationLoss)}", 13, white)
         page.addView(stats, params(10))
+        val chart = TrainingChartView()
+        chart.setPadding(dp(8), dp(8), dp(8), dp(8))
+        chart.layoutParams = params(190)
+        page.addView(chart, params(12))
+        page.addView(text("График обновляется после каждой эпохи. Синий — Train Loss, фиолетовый — Validation Loss.", 11, muted), params(4))
         status = text("Готово к обучению", 12, green)
         page.addView(status, params(8))
         page.addView(action("▶  Начать обучение", true) {
             if (trainingInProgress) return@action
             val dataset = readAllCorpusText()
-            if (dataset.length < 2) {
-                status.text = "Добавь непустой TXT-корпус"
+            if (dataset.length < 20) {
+                status.text = "Добавь корпус минимум из 20 символов"
                 return@action
             }
-            val epochs = epochsField.text.toString().toIntOrNull()?.coerceIn(1, 20) ?: 5
-            val rate = rateField.text.toString().toFloatOrNull()?.coerceIn(0.001f, 0.2f) ?: 0.03f
+            val epochs = epochsField.text.toString().toLongOrNull()
+            val rate = rateField.text.toString().toFloatOrNull()
+            if (epochs == null || epochs < 1L) {
+                status.text = "Укажи количество эпох от 1 и выше"
+                return@action
+            }
+            if (rate == null || !rate.isFinite() || rate <= 0f) {
+                status.text = "Learning Rate должен быть положительным числом"
+                return@action
+            }
             trainingInProgress = true
-            status.text = "Обучение запущено…"
+            chart.clear()
+            status.text = "Обучение запущено: 0/$epochs"
             Thread {
                 val result = runCatching {
                     model.train(dataset, epochs, rate) { epoch, trainLoss, validationLoss ->
                         mainHandler.post {
+                            chart.addPoint(trainLoss, validationLoss)
                             status.text = "Эпоха $epoch/$epochs • train: ${"%.4f".format(trainLoss)} • val: ${"%.4f".format(validationLoss)}"
+                            stats.text = "Параметров: 26 406\\nШагов обучения: ${model.trainingSteps}\\nTrain loss: ${"%.4f".format(trainLoss)}\\nValidation loss: ${"%.4f".format(validationLoss)}"
                         }
                     }
                 }
@@ -484,7 +508,6 @@ class MainActivity : Activity() {
                         bot.modelJson = model.toJson()
                         persistBots()
                         status.text = "Готово • train: ${"%.4f".format(loss)} • val: ${"%.4f".format(model.lastValidationLoss)}"
-                        stats.text = "Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nTrain loss: ${"%.4f".format(model.lastLoss)}\nValidation loss: ${"%.4f".format(model.lastValidationLoss)}"
                     }.onFailure { error ->
                         status.text = "Ошибка обучения: ${error.message ?: "неизвестная ошибка"}"
                     }
@@ -492,6 +515,52 @@ class MainActivity : Activity() {
             }.start()
         }, params(12))
         page.addView(text("Примечание: текущая модель учится предсказывать следующий символ по предыдущему. Для осмысленного диалога следующим этапом станет собственный Transformer с контекстным attention, backpropagation и AdamW.", 12, muted).apply { setPadding(0, dp(12), 0, 0) }, params(8))
+    }
+
+    private inner class TrainingChartView : View(this@MainActivity) {
+        private val train = mutableListOf<Float>()
+        private val validation = mutableListOf<Float>()
+        private val trainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(80, 190, 255); style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat()
+        }
+        private val validationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(185, 105, 255); style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat()
+        }
+        private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(55, 62, 91); style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat()
+        }
+        fun clear() { train.clear(); validation.clear(); invalidate() }
+        fun addPoint(trainLoss: Float, validationLoss: Float) {
+            if (trainLoss.isFinite() && validationLoss.isFinite()) {
+                train.add(trainLoss); validation.add(validationLoss); invalidate()
+            }
+        }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val left = dp(12).toFloat()
+            val right = width - dp(12).toFloat()
+            val top = dp(12).toFloat()
+            val bottom = height - dp(12).toFloat()
+            for (i in 0..3) {
+                val y = top + (bottom - top) * i / 3f
+                canvas.drawLine(left, y, right, y, gridPaint)
+            }
+            if (train.size < 2) return
+            val all = train + validation
+            val min = (all.minOrNull() ?: 0f).coerceAtMost(0f)
+            val max = (all.maxOrNull() ?: 1f).coerceAtLeast(min + 0.001f)
+            fun draw(values: List<Float>, paint: Paint) {
+                val path = Path()
+                values.forEachIndexed { index, value ->
+                    val x = left + (right - left) * index / (values.size - 1).coerceAtLeast(1)
+                    val y = bottom - ((value - min) / (max - min)) * (bottom - top)
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                canvas.drawPath(path, paint)
+            }
+            draw(train, trainPaint)
+            draw(validation, validationPaint)
+        }
     }
 
     private fun page(): LinearLayout {
