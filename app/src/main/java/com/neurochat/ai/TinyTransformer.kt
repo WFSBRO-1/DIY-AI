@@ -306,7 +306,7 @@ class TinyTransformer private constructor(
             for (i in probs.indices) { choice -= probs[i]; if (choice <= 0f) { token = i; break } }
             output.add(token)
         }
-        return String(output.toByteArray(), StandardCharsets.UTF_8)
+        return String(ByteArray(output.size) { output[it].toByte() }, StandardCharsets.UTF_8)
     }
 
     fun toJson(): String {
