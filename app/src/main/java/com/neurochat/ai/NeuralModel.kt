@@ -8,22 +8,41 @@ import kotlin.math.ln
 import kotlin.random.Random
 
 /**
- * Tiny character-level neural model: a learned affine layer maps the previous
- * character to next-character logits. Trained with softmax cross-entropy + SGD.
- * This is a genuine trainable toy model, not a Transformer or LLM.
+ * Tiny character-level neural model.
+ * One learned affine layer maps the previous character to next-character logits.
+ * Training uses softmax cross-entropy and SGD. This is a genuine trainable toy model,
+ * not a Transformer or a large language model.
  */
 class NeuralModel(
-    var modelName: String = "My first AI",
-    private val vocabSize: Int = 95,
-    private var weights: FloatArray = FloatArray(95 * 95) { (Random.nextFloat() - 0.5f) * 0.02f },
-    private var bias: FloatArray = FloatArray(95)
+    var modelName: String = "Моя первая AI",
+    private val vocabSize: Int = 162,
+    private var weights: FloatArray = FloatArray(162 * 162) { (Random.nextFloat() - 0.5f) * 0.02f },
+    private var bias: FloatArray = FloatArray(162)
 ) {
     var trainingSteps: Long = 0
         private set
     var lastLoss: Float = 0f
         private set
 
-    private fun index(c: Char) = if (c.code in 32..126) c.code - 32 else '?'.code - 32
+    private fun index(c: Char): Int = when (c) {
+        in ' '..'~' -> c.code - 32
+        in 'А'..'Я' -> 95 + (c.code - 'А'.code)
+        in 'а'..'я' -> 127 + (c.code - 'а'.code)
+        'Ё' -> 159
+        'ё' -> 160
+        '\n' -> 161
+        else -> 0
+    }
+
+    private fun character(i: Int): Char = when (i) {
+        in 0..94 -> (i + 32).toChar()
+        in 95..126 -> ('А'.code + i - 95).toChar()
+        in 127..158 -> ('а'.code + i - 127).toChar()
+        159 -> 'Ё'
+        160 -> 'ё'
+        161 -> '\n'
+        else -> ' '
+    }
 
     private fun probabilities(input: Int): FloatArray {
         val logits = FloatArray(vocabSize)
@@ -43,7 +62,7 @@ class NeuralModel(
     }
 
     fun train(text: String, epochs: Int = 5, learningRate: Float = 0.08f): Float {
-        val clean = text.filter { it.code in 32..126 }
+        val clean = text.take(5000)
         if (clean.length < 2) return 0f
         var totalLoss = 0.0
         var count = 0
@@ -68,7 +87,7 @@ class NeuralModel(
     }
 
     fun generate(prompt: String, maxChars: Int = 140): String {
-        val clean = prompt.filter { it.code in 32..126 }.takeLast(300)
+        val clean = prompt.takeLast(300)
         val out = StringBuilder(clean)
         var current = if (clean.isEmpty()) ' ' else clean.last()
         repeat(maxChars.coerceIn(1, 500)) {
@@ -83,7 +102,7 @@ class NeuralModel(
                 pick -= adjusted[j]
                 if (pick <= 0f) { selected = j; break }
             }
-            current = (selected + 32).toChar()
+            current = character(selected)
             out.append(current)
         }
         return out.toString()
@@ -106,15 +125,15 @@ class NeuralModel(
     companion object {
         fun fromJson(json: String): NeuralModel {
             val obj = JSONObject(json)
-            val vocab = obj.optInt("vocab", 95)
-            require(vocab == 95) { "Unsupported vocabulary size" }
+            val vocab = obj.optInt("vocab", 162)
+            require(vocab == 162) { "Unsupported vocabulary size" }
             val bytes = Base64.decode(obj.getString("weights"), Base64.NO_WRAP)
             require(bytes.size == 8 + (vocab * vocab + vocab) * 4) { "Invalid model data" }
             val buffer = ByteBuffer.wrap(bytes)
             val steps = buffer.long
             val w = FloatArray(vocab * vocab) { buffer.float }
             val b = FloatArray(vocab) { buffer.float }
-            return NeuralModel(obj.optString("name", "Imported AI"), vocab, w, b).also {
+            return NeuralModel(obj.optString("name", "Импортированная AI"), vocab, w, b).also {
                 it.trainingSteps = steps
                 it.lastLoss = obj.optDouble("loss", 0.0).toFloat()
             }
