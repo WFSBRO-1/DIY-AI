@@ -2,6 +2,10 @@ package com.neurochat.ai
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.File
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -19,6 +23,7 @@ import java.util.UUID
 
 class MainActivity : Activity() {
     private data class ChatMessage(val fromUser: Boolean, val body: String)
+    private data class Corpus(val id: String, val name: String, val fileName: String, val chars: Long)
     private data class Bot(
         val id: String,
         var name: String,
@@ -28,6 +33,9 @@ class MainActivity : Activity() {
 
     private val prefs by lazy { getSharedPreferences("neurochat_local", MODE_PRIVATE) }
     private val bots = mutableListOf<Bot>()
+    private val corpora = mutableListOf<Corpus>()
+    private val corpusDir by lazy { File(filesDir, "corpora").apply { mkdirs() } }
+    private val importRequestCode = 4102
     private var activeBotId: String? = null
     private lateinit var model: NeuralModel
     private lateinit var root: LinearLayout
@@ -50,6 +58,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
         loadBots()
+        loadCorpora()
         showBotList()
     }
 
@@ -84,6 +93,87 @@ class MainActivity : Activity() {
             val first = imported ?: NeuralModel("Моя первая AI")
             bots += Bot("default", first.modelName, first.toJson())
             persistBots()
+        }
+    }
+
+    private fun loadCorpora() {
+        corpora.clear()
+        val raw = prefs.getString("corpora_v1", null) ?: return
+        runCatching {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val fileName = item.getString("file")
+                if (File(corpusDir, fileName).isFile) corpora.add(Corpus(item.getString("id"), item.getString("name"), fileName, item.optLong("chars")))
+            }
+        }.onFailure { corpora.clear() }
+    }
+
+    private fun persistCorpora() {
+        val array = JSONArray()
+        corpora.forEach { item -> array.put(JSONObject().put("id", item.id).put("name", item.name).put("file", item.fileName).put("chars", item.chars)) }
+        prefs.edit().putString("corpora_v1", array.toString()).apply()
+    }
+
+    private fun importCorpora() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(intent, importRequestCode)
+    }
+
+    @Deprecated("Deprecated in Android API, retained for compatibility with minSdk 24")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != importRequestCode || resultCode != RESULT_OK || data == null) return
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+            ?: data.data?.let { uris.add(it) }
+        var imported = 0
+        var skipped = 0
+        uris.distinct().forEach { uri ->
+            runCatching {
+                val name = queryDisplayName(uri) ?: "corpus_" + System.currentTimeMillis() + ".txt"
+                val content = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("Не удалось прочитать файл")
+                require(content.isNotBlank()) { "Пустой файл" }
+                require(content.length <= 20_000_000) { "Файл больше 20 МБ" }
+                val id = UUID.randomUUID().toString()
+                val storedName = id + ".txt"
+                File(corpusDir, storedName).writeText(content, Charsets.UTF_8)
+                corpora.add(Corpus(id, name.substringAfterLast('/').take(100), storedName, content.length.toLong()))
+                imported++
+            }.onFailure { skipped++ }
+        }
+        persistCorpora()
+        if (activeBotId != null) showTraining() else showBotList()
+        status.text = "Импортировано: " + imported + " • пропущено: " + skipped
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getString(0)
+        }
+        return null
+    }
+
+    private fun removeCorpus(corpus: Corpus) {
+        AlertDialog.Builder(this).setTitle("Удалить корпус?")
+            .setMessage("Файл «" + corpus.name + "» будет удалён из локальной библиотеки.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Удалить") { _, _ ->
+                File(corpusDir, corpus.fileName).delete()
+                corpora.removeAll { it.id == corpus.id }
+                persistCorpora()
+                showTraining()
+            }.show()
+    }
+
+    private fun readAllCorpusText(): String = buildString {
+        corpora.forEach { item ->
+            val file = File(corpusDir, item.fileName)
+            if (file.isFile) append(file.readText(Charsets.UTF_8)).append('\n')
         }
     }
 
@@ -297,33 +387,45 @@ class MainActivity : Activity() {
         val bot = activeBot() ?: return showBotList()
         val page = page()
         page.addView(smallButton("‹  Назад в чат", surface2) { showChat() })
-        page.addView(text("ОБУЧЕНИЕ", 13, accent, true), params(20))
-        page.addView(text(bot.name, 27, white, true), params(6))
-        page.addView(text("Добавь примеры текста. Эта версия учится предсказывать следующий символ, а не понимать смысл.", 14, muted), params(7))
-        trainingInput = edit(
-            "Привет! Я ${bot.name}.\nЯ учусь на примерах текста.\nМоя задача — изучать закономерности языка.",
-            "Вставь обучающий текст…"
-        ).apply {
-            minLines = 8
-            gravity = Gravity.TOP or Gravity.START
+        page.addView(text("TRAINING DATASETS", 13, accent, true), params(20))
+        page.addView(text("Корпуса обучения", 27, white, true), params(6))
+        page.addView(text("Импортируй несколько TXT-файлов. Они сохраняются в приватной памяти приложения и доступны офлайн.", 14, muted), params(7))
+        page.addView(action("＋  Импортировать TXT-файлы", true) { importCorpora() }, params(14))
+        page.addView(section("МОИ КОРПУСА", corpora.size.toString() + " файлов • " + corpora.sumOf { it.chars } + " символов"), params(20))
+        if (corpora.isEmpty()) {
+            val empty = card()
+            empty.addView(text("Корпусов пока нет", 17, white, true))
+            empty.addView(text("Выбери один или несколько TXT-файлов, чтобы собрать свой обучающий набор.", 13, muted).apply { setPadding(0, dp(7), 0, 0) })
+            page.addView(empty)
+        } else {
+            corpora.forEach { item ->
+                val cardView = card()
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                details.addView(text(item.name, 14, white, true))
+                details.addView(text(item.chars.toString() + " символов · TXT", 11, muted).apply { setPadding(0, dp(4), 0, 0) })
+                row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(smallButton("×", Color.rgb(80, 43, 61)) { removeCorpus(item) })
+                cardView.addView(row)
+                page.addView(cardView, params(8))
+            }
         }
-        page.addView(trainingInput, params(16))
-        page.addView(action("Обучить модель", true) {
-            val data = trainingInput.text.toString()
-            if (data.length < 2) {
-                status.text = "Добавь хотя бы два символа."
+        page.addView(section("ОБУЧЕНИЕ", "Активная модель: " + bot.name), params(22))
+        page.addView(text("Текущий движок 0.1 — символьная экспериментальная модель, а не Transformer. Импорт корпусов уже работает; полноценный LLM-тренер будет подключён следующим этапом.", 13, muted), params(6))
+        page.addView(action("Обучить старую экспериментальную модель на корпусах", false) {
+            val dataset = readAllCorpusText()
+            if (dataset.length < 2) {
+                status.text = "Сначала импортируй хотя бы один непустой TXT-файл."
             } else {
-                val loss = model.train(data, epochs = 5)
+                val loss = model.train(dataset, epochs = 1)
                 bot.modelJson = model.toJson()
                 persistBots()
-                status.text = "Обучение завершено • loss ${"%.4f".format(loss)}"
+                status.text = "Экспериментальное обучение завершено • loss " + "%.4f".format(loss)
             }
         }, params(12))
-        page.addView(text("Параметры: ${162 * 162 + 162}\nШаги обучения: ${model.trainingSteps}\nПоследний loss: ${"%.4f".format(model.lastLoss)}", 14, white).apply {
-            setPadding(0, dp(18), 0, 0)
-        }, params(12))
-        status = text("Готово к обучению", 12, green)
-        page.addView(status, params(14))
+        page.addView(text("Параметры старой модели: " + (162 * 162 + 162) + "\nШаги обучения: " + model.trainingSteps + "\nПоследний loss: " + "%.4f".format(model.lastLoss), 13, white).apply { setPadding(0, dp(14), 0, 0) }, params(8))
+        status = text("Корпуса хранятся локально", 12, green)
+        page.addView(status, params(12))
     }
 
     private fun page(): LinearLayout {
