@@ -228,7 +228,7 @@ class MainActivity : Activity() {
         isSingleLine = false
     }
 
-    private fun action(label: String, primary: Boolean, click: () -> Unit, layout: LinearLayout.LayoutParams) =
+    private fun action(label: String, primary: Boolean, click: () -> Unit) =
         Button(this).apply {
             text = label
             isAllCaps = false
@@ -240,7 +240,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(10))
             elevation = if (primary) dp(3).toFloat() else 0f
             setOnClickListener { click() }
-            layoutParams = layout
+            layoutParams = params(top = 8)
         }
 
     private fun gradient() = GradientDrawable(
