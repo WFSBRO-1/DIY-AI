@@ -451,7 +451,7 @@ class MainActivity : Activity() {
         val rateField = edit("0.03", "Learning rate").apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
         settings.addView(rateField, params(6))
         page.addView(settings, params(12))
-        val stats = text("Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nTrain loss: ${"%.4f".format(model.lastLoss)}\\nValidation loss: ${"%.4f".format(model.lastValidationLoss)}", 13, white)
+        val stats = text("Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nTrain loss: ${"%.4f".format(model.lastLoss)}\nValidation loss: ${"%.4f".format(model.lastValidationLoss)}", 13, white)
         page.addView(stats, params(10))
         status = text("Готово к обучению", 12, green)
         page.addView(status, params(8))
@@ -480,7 +480,7 @@ class MainActivity : Activity() {
                         bot.modelJson = model.toJson()
                         persistBots()
                         status.text = "Готово • train: ${"%.4f".format(loss)} • val: ${"%.4f".format(model.lastValidationLoss)}"
-                        stats.text = "Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nПоследний loss: ${"%.4f".format(model.lastLoss)}"
+                        stats.text = "Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nTrain loss: ${"%.4f".format(model.lastLoss)}\nValidation loss: ${"%.4f".format(model.lastValidationLoss)}"
                     }.onFailure { error ->
                         status.text = "Ошибка обучения: ${error.message ?: "неизвестная ошибка"}"
                     }
