@@ -59,6 +59,7 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = 0
         loadBots()
         loadCorpora()
+        seedStarterCorpusIfNeeded()
         showBotList()
     }
 
@@ -107,6 +108,19 @@ class MainActivity : Activity() {
                 if (File(corpusDir, fileName).isFile) corpora.add(Corpus(item.getString("id"), item.getString("name"), fileName, item.optLong("chars")))
             }
         }.onFailure { corpora.clear() }
+    }
+
+    private fun seedStarterCorpusIfNeeded() {
+        if (corpora.isNotEmpty()) return
+        runCatching {
+            val fileName = "neurochat_ru_starter.txt"
+            assets.open("NeuroChat_RU_Starter_Corpus.txt").use { input ->
+                File(corpusDir, fileName).outputStream().use { output -> input.copyTo(output) }
+            }
+            val file = File(corpusDir, fileName)
+            corpora.add(Corpus("starter-ru-001", "NeuroChat Russian Starter Corpus", fileName, file.length()))
+            persistCorpora()
+        }
     }
 
     private fun persistCorpora() {
@@ -281,7 +295,7 @@ class MainActivity : Activity() {
                 page.addView(item, params(10))
             }
         }
-        page.addView(text("OFFLINE FIRST  •  NEUROCHAT AI 0.1", 10, muted).apply {
+        page.addView(text("OFFLINE FIRST  •  NEUROCHAT AI 0.2", 10, muted).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(28), 0, 0)
             letterSpacing = 0.08f
@@ -412,17 +426,10 @@ class MainActivity : Activity() {
         }
         page.addView(section("ОБУЧЕНИЕ", "Активная модель: " + bot.name), params(22))
         page.addView(text("Текущий движок 0.1 — символьная экспериментальная модель, а не Transformer. Импорт корпусов уже работает; полноценный LLM-тренер будет подключён следующим этапом.", 13, muted), params(6))
-        page.addView(action("Обучить старую экспериментальную модель на корпусах", false) {
-            val dataset = readAllCorpusText()
-            if (dataset.length < 2) {
-                status.text = "Сначала импортируй хотя бы один непустой TXT-файл."
-            } else {
-                val loss = model.train(dataset, epochs = 1)
-                bot.modelJson = model.toJson()
-                persistBots()
-                status.text = "Экспериментальное обучение завершено • loss " + "%.4f".format(loss)
-            }
-        }, params(12))
+        val notice = card()
+        notice.addView(text("Важно: LLM-обучение ещё не подключено", 16, white, true))
+        notice.addView(text("Текущая символьная модель 0.1 не является Transformer. Импортированный корпус сохранён и готов для следующего этапа — собственного токенизатора, Transformer и настоящего обучения с Backpropagation и AdamW. Мы не будем выдавать обучение старой игрушечной модели за обучение LLM.", 13, muted).apply { setPadding(0, dp(8), 0, 0) })
+        page.addView(notice, params(12))
         page.addView(text("Параметры старой модели: " + (162 * 162 + 162) + "\nШаги обучения: " + model.trainingSteps + "\nПоследний loss: " + "%.4f".format(model.lastLoss), 13, white).apply { setPadding(0, dp(14), 0, 0) }, params(8))
         status = text("Корпуса хранятся локально", 12, green)
         page.addView(status, params(12))
