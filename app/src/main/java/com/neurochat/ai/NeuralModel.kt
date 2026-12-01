@@ -61,17 +61,24 @@ class NeuralModel(
         return logits
     }
 
-    fun train(text: String, epochs: Int = 5, learningRate: Float = 0.08f): Float {
+    fun train(
+        text: String,
+        epochs: Int = 5,
+        learningRate: Float = 0.03f,
+        onEpoch: ((epoch: Int, meanLoss: Float) -> Unit)? = null
+    ): Float {
+        // This legacy character model is intentionally bounded to keep training responsive on phones.
         val clean = text.take(5000)
         if (clean.length < 2) return 0f
-        var totalLoss = 0.0
-        var count = 0
-        repeat(epochs.coerceIn(1, 20)) {
+        var finalLoss = Float.POSITIVE_INFINITY
+        repeat(epochs.coerceIn(1, 20)) { epoch ->
+            var epochLoss = 0.0
+            var count = 0
             for (i in 0 until clean.length - 1) {
                 val input = index(clean[i])
                 val target = index(clean[i + 1])
                 val probs = probabilities(input)
-                totalLoss += -ln(probs[target].coerceAtLeast(1e-8f).toDouble())
+                epochLoss += -ln(probs[target].coerceAtLeast(1e-8f).toDouble())
                 count++
                 val offset = input * vocabSize
                 for (j in 0 until vocabSize) {
@@ -81,9 +88,11 @@ class NeuralModel(
                 }
                 trainingSteps++
             }
+            finalLoss = (epochLoss / count.coerceAtLeast(1)).toFloat()
+            lastLoss = finalLoss
+            onEpoch?.invoke(epoch + 1, finalLoss)
         }
-        lastLoss = (totalLoss / count).toFloat()
-        return lastLoss
+        return finalLoss
     }
 
     fun generate(prompt: String, maxChars: Int = 140): String {
