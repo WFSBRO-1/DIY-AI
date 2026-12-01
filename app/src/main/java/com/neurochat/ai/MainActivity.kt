@@ -1,6 +1,9 @@
 package com.neurochat.ai
 
 import android.app.Activity
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.view.animation.DecelerateInterpolator
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
@@ -293,6 +296,7 @@ class MainActivity : Activity() {
                 item.addView(line)
                 item.setOnClickListener { openBot(bot.id) }
                 page.addView(item, params(10))
+                animateEntrance(item, bots.indexOf(bot) * 55L)
             }
         }
         page.addView(text("OFFLINE FIRST  •  NEUROCHAT AI 0.2", 10, muted).apply {
@@ -361,6 +365,7 @@ class MainActivity : Activity() {
                     ))
                 }
                 conversation.addView(wrap, params(9))
+                animateEntrance(wrap, 0L)
             }
         }
         page.addView(conversation, params(16))
@@ -447,7 +452,27 @@ class MainActivity : Activity() {
         }
         scroll.addView(root)
         setContentView(scroll)
+        animateEntrance(root, 0L, 260L)
         return root
+    }
+
+    /**
+     * Subtle entrance motion used for screens, bot cards and chat bubbles.
+     * Text generation itself must be streamed from the real model engine;
+     * this animation never fabricates or reveals placeholder AI text.
+     */
+    private fun animateEntrance(view: View, delay: Long = 0L, duration: Long = 220L) {
+        view.alpha = 0f
+        view.translationY = dp(9).toFloat()
+        val fade = ObjectAnimator.ofFloat(view, View.ALPHA, 0f, 1f)
+        val slide = ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, dp(9).toFloat(), 0f)
+        AnimatorSet().apply {
+            playTogether(fade, slide)
+            this.duration = duration
+            startDelay = delay
+            interpolator = DecelerateInterpolator()
+            start()
+        }
     }
 
     private fun section(title: String, subtitle: String) = LinearLayout(this).apply {
