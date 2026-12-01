@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -22,13 +23,22 @@ class MainActivity : Activity() {
     private lateinit var chatOutput: TextView
     private lateinit var stats: TextView
 
-    private val bg = Color.rgb(13, 15, 29)
-    private val panel = Color.rgb(25, 29, 51)
-    private val accent = Color.rgb(139, 92, 246)
-    private val muted = Color.rgb(174, 181, 207)
+    private val bg = Color.rgb(9, 11, 22)
+    private val surface = Color.rgb(20, 24, 43)
+    private val surface2 = Color.rgb(27, 32, 56)
+    private val accent = Color.rgb(151, 92, 255)
+    private val accent2 = Color.rgb(105, 75, 235)
+    private val white = Color.rgb(246, 247, 255)
+    private val muted = Color.rgb(160, 169, 197)
+    private val green = Color.rgb(89, 220, 166)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            window.decorView.systemUiVisibility = 0
+        }
         model = runCatching { NeuralModel.fromJson(prefs.getString("model", null) ?: "") }
             .getOrElse { NeuralModel() }
         buildUi()
@@ -36,88 +46,166 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val scroll = ScrollView(this).apply { setBackgroundColor(bg) }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg)
+            clipToPadding = false
+            isFillViewport = true
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(28))
+            setPadding(dp(20), dp(18), dp(20), dp(30))
         }
         scroll.addView(root)
         setContentView(scroll)
 
-        root.addView(text("NEUROCHAT AI", 13, accent, true))
-        root.addView(text("Твоя нейросеть. Твои правила.", 25, Color.WHITE, true).apply {
-            setPadding(0, dp(7), 0, dp(5))
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brandRow.addView(text("✦  NEUROCHAT", 14, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        brandRow.addView(pill("●  OFFLINE", green))
+        root.addView(brandRow)
+
+        root.addView(text("Твоя нейросеть.\nТвои правила.", 31, white, true).apply {
+            setPadding(0, dp(22), 0, dp(7))
+            letterSpacing = -0.025f
         })
-        root.addView(text("0.1 • Локальная лаборатория", 13, muted))
-        root.addView(section("МОЯ НЕЙРОСЕТЬ"))
-        nameInput = edit(model.modelName, "Название нейросети")
-        root.addView(nameInput)
-        root.addView(action("Создать новую нейросеть") {
-            model = NeuralModel(nameInput.text.toString().ifBlank { "My first AI" })
+        root.addView(text("Локальная AI-лаборатория  •  версия 0.1", 14, muted))
+        root.addView(text("Всё остаётся на этом устройстве.", 12, green).apply {
+            setPadding(0, dp(8), 0, dp(4))
+        })
+
+        root.addView(section("ТВОЯ МОДЕЛЬ", "Настрой и сохрани свою нейросеть"))
+        val modelCard = card()
+        nameInput = edit(model.modelName, "Название модели")
+        modelCard.addView(label("НАЗВАНИЕ"))
+        modelCard.addView(nameInput, params(top = 7))
+        modelCard.addView(action("＋  Создать новую модель", false) {
+            model = NeuralModel(nameInput.text.toString().ifBlank { "Моя первая AI" })
+            nameInput.setText(model.modelName)
             saveModel()
-            chatOutput.text = "Новая модель создана. Добавь обучающие данные и нажми «Обучить»."
+            chatOutput.text = "Модель создана. Добавь обучающие примеры, чтобы начать менять её веса."
             refreshStats()
-        })
-        root.addView(section("ЛАБОРАТОРИЯ ОБУЧЕНИЯ"))
-        root.addView(text("Вставь примеры текста. Модель учится предсказывать следующий символ и обновляет свои веса.", 13, muted))
+            status.text = "Создана новая локальная модель."
+        }, params(top = 12))
+        root.addView(modelCard)
+
+        root.addView(section("ЛАБОРАТОРИЯ ОБУЧЕНИЯ", "Обучай модель на собственных текстах"))
+        val trainCard = card()
+        trainCard.addView(text("Вставь текст, на котором модель будет учиться предсказывать следующий символ. Чем качественнее и разнообразнее примеры, тем полезнее эксперимент.", 14, muted))
         trainingInput = edit(
-            "Привет! Я NeuroChat AI. Я учусь на примерах текста.\nЯ могу изучать русский язык и продолжать фразы.",
-            "Текст для обучения"
-        ).apply { minLines = 5; gravity = Gravity.TOP or Gravity.START }
-        root.addView(trainingInput)
-        root.addView(action("Обучить нейросеть") {
-            val data = trainingInput.text.toString()
-            if (data.length < 2) status.text = "Добавь хотя бы два символа для обучения."
-            else {
-                val loss = model.train(data, epochs = 5)
-                saveModel()
-                status.text = "Обучение завершено • loss " + "%.4f".format(loss)
-                refreshStats()
-            }
-        })
-        root.addView(section("ОБЩЕНИЕ С AI"))
-        promptInput = edit("", "Напиши сообщение или начало фразы").apply {
-            minLines = 2
+            "Привет! Я NeuroChat AI.\nЯ учусь на примерах текста.\nМоя задача — изучать закономерности языка.",
+            "Вставь обучающий текст…"
+        ).apply {
+            minLines = 5
             gravity = Gravity.TOP or Gravity.START
         }
-        root.addView(promptInput)
-        root.addView(action("Сгенерировать ответ") {
-            val prompt = promptInput.text.toString()
-            if (prompt.isBlank()) status.text = "Сначала напиши начало фразы."
-            else {
-                chatOutput.text = model.generate(prompt, 140)
-                status.text = "Генерация выполнена на устройстве."
+        trainCard.addView(trainingInput, params(top = 14))
+        trainCard.addView(action("Обучить модель", true) {
+            val data = trainingInput.text.toString()
+            if (data.length < 2) {
+                status.text = "Добавь хотя бы два символа для обучения."
+            } else {
+                val loss = model.train(data, epochs = 5)
+                saveModel()
+                status.text = "Обучение завершено • loss ${"%.4f".format(loss)}"
+                refreshStats()
             }
+        }, params(top = 12))
+        root.addView(trainCard)
+
+        root.addView(section("ОБЩЕНИЕ", "Поговори со своей локальной AI"))
+        val chatCard = card()
+        chatCard.addView(rowOf(
+            text("NEUROCHAT", 12, accent, true),
+            text("  •  базовый диалог", 12, muted)
+        ))
+        chatOutput = text("Привет! Я твоя локальная модель. Напиши мне сообщение 👋", 15, white)
+        chatOutput.setPadding(dp(15), dp(14), dp(15), dp(14))
+        chatOutput.background = rounded(surface2, 16, Color.rgb(48, 54, 86))
+        chatCard.addView(chatOutput, params(top = 12))
+        promptInput = edit("", "Напиши сообщение…").apply {
+            minLines = 2
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+        }
+        chatCard.addView(promptInput, params(top = 12))
+        chatCard.addView(action("Отправить сообщение  →", true) {
+            val prompt = promptInput.text.toString()
+            if (prompt.isBlank()) {
+                status.text = "Сначала напиши сообщение."
+            } else {
+                chatOutput.text = ChatResponder.reply(prompt, model.modelName)
+                promptInput.setText("")
+                status.text = "Ответ подготовлен локально. Интернет не используется."
+            }
+        }, params(top = 10))
+        chatCard.addView(text("Важно: диалоговые ответы 0.1 пока базовые. Обучаемая символьная модель ещё не умеет понимать смысл произвольных вопросов.", 12, muted).apply {
+            setPadding(0, dp(12), 0, 0)
         })
-        chatOutput = text("Здесь появится продолжение текста от твоей нейросети.", 15, Color.WHITE)
-        chatOutput.setPadding(dp(14), dp(14), dp(14), dp(14))
-        chatOutput.background = rounded(panel, 14)
-        root.addView(chatOutput, params(top = 8))
-        root.addView(section("СТАТИСТИКА МОДЕЛИ"))
-        stats = text("", 14, Color.WHITE)
-        stats.setPadding(dp(14), dp(14), dp(14), dp(14))
-        stats.background = rounded(panel, 14)
-        root.addView(stats)
-        status = text("Все вычисления выполняются локально. Интернет не требуется.", 12, muted)
-        status.setPadding(0, dp(16), 0, 0)
+        root.addView(chatCard)
+
+        root.addView(section("СОСТОЯНИЕ МОДЕЛИ", "Реальные параметры обучения"))
+        val statsCard = card()
+        stats = text("", 14, white)
+        statsCard.addView(stats)
+        root.addView(statsCard)
+
+        status = text("●  Готово к работе • полностью офлайн", 12, green).apply {
+            setPadding(dp(2), dp(18), dp(2), 0)
+        }
         root.addView(status)
+        root.addView(text("NEUROCHAT AI  /  EXPERIMENTAL BUILD", 10, muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(24), 0, 0)
+            letterSpacing = 0.08f
+        })
     }
 
     private fun refreshStats() {
         if (!::stats.isInitialized) return
-        stats.text = "Модель: " + model.modelName +
-            "\nПараметры: " + (162 * 162 + 162) +
-            "\nШаги обучения: " + model.trainingSteps +
-            "\nПоследний loss: " + "%.4f".format(model.lastLoss) +
-            "\nХранение: на этом устройстве"
+        stats.text = "Имя модели     ${model.modelName}\n" +
+            "Параметры       ${162 * 162 + 162}\n" +
+            "Шаги обучения  ${model.trainingSteps}\n" +
+            "Последний loss  ${"%.4f".format(model.lastLoss)}\n" +
+            "Память            На устройстве"
     }
 
     private fun saveModel() {
         prefs.edit().putString("model", model.toJson()).apply()
     }
 
-    private fun section(label: String) = text(label, 12, accent, true).apply {
-        setPadding(0, dp(24), 0, dp(10))
+    private fun section(title: String, subtitle: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(25), 0, dp(11))
+        addView(text(title, 13, accent, true))
+        addView(text(subtitle, 12, muted).apply { setPadding(0, dp(4), 0, 0) })
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        background = rounded(surface, 20, Color.rgb(37, 43, 72))
+    }
+
+    private fun label(value: String) = text(value, 10, muted, true).apply {
+        letterSpacing = 0.08f
+    }
+
+    private fun rowOf(first: View, second: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(first)
+        addView(second)
+    }
+
+    private fun pill(value: String, color: Int) = TextView(this).apply {
+        text = value
+        textSize = 10f
+        setTextColor(color)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        background = rounded(Color.rgb(25, 45, 45), 30)
     }
 
     private fun text(value: String, size: Int, color: Int, bold: Boolean = false) =
@@ -126,31 +214,44 @@ class MainActivity : Activity() {
             textSize = size.toFloat()
             setTextColor(color)
             if (bold) typeface = Typeface.DEFAULT_BOLD
+            setLineSpacing(dp(3).toFloat(), 1f)
         }
 
     private fun edit(value: String, hintText: String) = EditText(this).apply {
         setText(value)
         hint = hintText
         textSize = 15f
-        setTextColor(Color.WHITE)
+        setTextColor(white)
         setHintTextColor(muted)
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        background = rounded(panel, 12)
+        setPadding(dp(14), dp(13), dp(14), dp(13))
+        background = rounded(surface2, 14, Color.rgb(47, 54, 87))
+        isSingleLine = false
     }
 
-    private fun action(label: String, click: () -> Unit) = Button(this).apply {
-        text = label
-        isAllCaps = false
-        textSize = 14f
-        setTextColor(Color.WHITE)
-        background = rounded(accent, 12)
-        setOnClickListener { click() }
-        layoutParams = params(top = 9)
-    }
+    private fun action(label: String, primary: Boolean, click: () -> Unit, layout: LinearLayout.LayoutParams) =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = if (primary) gradient() else rounded(Color.rgb(48, 40, 78), 14, accent)
+            minHeight = dp(52)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            elevation = if (primary) dp(3).toFloat() else 0f
+            setOnClickListener { click() }
+            layoutParams = layout
+        }
 
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+    private fun gradient() = GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(accent2, accent, Color.rgb(177, 104, 255))
+    ).apply { cornerRadius = dp(15).toFloat() }
+
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
     }
 
     private fun params(top: Int = 0) = LinearLayout.LayoutParams(
