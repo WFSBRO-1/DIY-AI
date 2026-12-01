@@ -442,7 +442,7 @@ class MainActivity : Activity() {
             }
         }
         page.addView(section("ОБУЧЕНИЕ", "Активная модель: " + bot.name), params(22))
-        page.addView(text("Экспериментальный символьный движок 0.1. Это настоящее обновление его весов, но пока НЕ Transformer и НЕ полноценная LLM. За один запуск обрабатывается до 5 000 символов корпуса.", 13, muted), params(6))
+        page.addView(text("Экспериментальный символьный движок 0.1. Это настоящее обновление его весов, но пока НЕ Transformer и НЕ полноценная LLM. За один запуск обрабатывается до 20 000 символов. Данные делятся на 90% обучения и 10% проверки.", 13, muted), params(6))
         val settings = card()
         settings.addView(text("ЭПОХИ (1–20)", 12, accent, true))
         val epochsField = edit("5", "Количество эпох").apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }
@@ -451,7 +451,7 @@ class MainActivity : Activity() {
         val rateField = edit("0.03", "Learning rate").apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
         settings.addView(rateField, params(6))
         page.addView(settings, params(12))
-        val stats = text("Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nПоследний loss: ${"%.4f".format(model.lastLoss)}", 13, white)
+        val stats = text("Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nTrain loss: ${"%.4f".format(model.lastLoss)}\\nValidation loss: ${"%.4f".format(model.lastValidationLoss)}", 13, white)
         page.addView(stats, params(10))
         status = text("Готово к обучению", 12, green)
         page.addView(status, params(8))
@@ -468,9 +468,9 @@ class MainActivity : Activity() {
             status.text = "Обучение запущено…"
             Thread {
                 val result = runCatching {
-                    model.train(dataset, epochs, rate) { epoch, loss ->
+                    model.train(dataset, epochs, rate) { epoch, trainLoss, validationLoss ->
                         mainHandler.post {
-                            status.text = "Эпоха $epoch/$epochs • loss: ${"%.4f".format(loss)}"
+                            status.text = "Эпоха $epoch/$epochs • train: ${"%.4f".format(trainLoss)} • val: ${"%.4f".format(validationLoss)}"
                         }
                     }
                 }
@@ -479,7 +479,7 @@ class MainActivity : Activity() {
                     result.onSuccess { loss ->
                         bot.modelJson = model.toJson()
                         persistBots()
-                        status.text = "Обучение завершено • loss: ${"%.4f".format(loss)}"
+                        status.text = "Готово • train: ${"%.4f".format(loss)} • val: ${"%.4f".format(model.lastValidationLoss)}"
                         stats.text = "Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nПоследний loss: ${"%.4f".format(model.lastLoss)}"
                     }.onFailure { error ->
                         status.text = "Ошибка обучения: ${error.message ?: "неизвестная ошибка"}"
