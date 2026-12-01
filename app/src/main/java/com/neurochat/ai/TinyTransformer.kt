@@ -293,19 +293,91 @@ class TinyTransformer private constructor(
         return (total / count.coerceAtLeast(1)).toFloat()
     }
 
-    fun generate(prompt: String, maxNewBytes: Int = 180, temperature: Float = 0.9f): String {
+    /**
+     * Return the number of UTF-8 continuation bytes still required by the
+     * final code point in output. Sampling is constrained so malformed UTF-8
+     * cannot be emitted as replacement characters by Android.
+     */
+    private fun utf8ContinuationState(bytes: List<Int>): Pair<Int, Int> {
+        if (bytes.isEmpty()) return 0 to 0
+        var i = bytes.lastIndex
+        var continuationCount = 0
+        while (i >= 0 && bytes[i] in 0x80..0xBF && continuationCount < 3) {
+            continuationCount++
+            i--
+        }
+        if (i < 0) return 0 to 0
+        val lead = bytes[i]
+        val expected = when (lead) {
+            in 0xC2..0xDF -> 1
+            in 0xE0..0xEF -> 2
+            in 0xF0..0xF4 -> 3
+            else -> 0
+        }
+        val remaining = (expected - continuationCount).coerceAtLeast(0)
+        val secondRange = when (lead) {
+            0xE0 -> 0xA0..0xBF
+            0xED -> 0x80..0x9F
+            0xF0 -> 0x90..0xBF
+            0xF4 -> 0x80..0x8F
+            else -> 0x80..0xBF
+        }
+        return remaining to if (continuationCount == 0) -1 else secondRange.first
+    }
+
+    private fun allowedUtf8Byte(output: List<Int>, candidate: Int): Boolean {
+        val (remaining, _) = utf8ContinuationState(output)
+        if (remaining > 0) {
+            val lastLeadIndex = run {
+                var i = output.lastIndex
+                while (i >= 0 && output[i] in 0x80..0xBF) i--
+                i
+            }
+            val lead = if (lastLeadIndex >= 0) output[lastLeadIndex] else -1
+            val continuationCount = output.size - lastLeadIndex - 1
+            val range = if (continuationCount == 0) when (lead) {
+                0xE0 -> 0xA0..0xBF
+                0xED -> 0x80..0x9F
+                0xF0 -> 0x90..0xBF
+                0xF4 -> 0x80..0x8F
+                else -> 0x80..0xBF
+            } else 0x80..0xBF
+            return candidate in range
+        }
+        return candidate in 0x20..0x7E || candidate == 0x09 || candidate == 0x0A || candidate == 0x0D ||
+            candidate in 0xC2..0xF4
+    }
+
+    fun generate(prompt: String, maxNewBytes: Int = 180, temperature: Float = 0.8f): String {
         require(temperature.isFinite() && temperature > 0f)
         val output = prompt.toByteArray(StandardCharsets.UTF_8).map { it.toInt() and 255 }.toMutableList()
         repeat(maxNewBytes.coerceIn(1, 1024)) {
             val context = output.takeLast(CONTEXT).toIntArray()
             val tape = Tape()
             val logits = forward(tape, context)
-            val probs = FloatArray(VOCAB_SIZE) { exp((tape.v(logits[it]) / temperature).coerceIn(-30f, 30f)) }
-            var choice = Random.nextFloat() * probs.sum().coerceAtLeast(1e-12f)
-            var token = VOCAB_SIZE - 1
-            for (i in probs.indices) { choice -= probs[i]; if (choice <= 0f) { token = i; break } }
-            output.add(token)
+            val probs = FloatArray(VOCAB_SIZE)
+            var total = 0f
+            for (i in probs.indices) {
+                if (allowedUtf8Byte(output, i)) {
+                    probs[i] = exp((tape.v(logits[i]) / temperature).coerceIn(-30f, 30f))
+                    total += probs[i]
+                }
+            }
+            if (total <= 0f || !total.isFinite()) {
+                output.add(0x20)
+            } else {
+                var choice = Random.nextFloat() * total
+                var token = 0x20
+                for (i in probs.indices) {
+                    choice -= probs[i]
+                    if (probs[i] > 0f && choice <= 0f) { token = i; break }
+                }
+                output.add(token)
+            }
         }
+        // Do not display a partial multi-byte code point at the end of a reply.
+        val (remaining, _) = utf8ContinuationState(output)
+        repeat(remaining) { if (output.isNotEmpty()) output.removeAt(output.lastIndex) }
         return String(ByteArray(output.size) { output[it].toByte() }, StandardCharsets.UTF_8)
     }
 
