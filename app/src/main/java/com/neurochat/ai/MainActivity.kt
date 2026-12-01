@@ -61,7 +61,7 @@ class MainActivity : Activity() {
         root.addView(section("ЛАБОРАТОРИЯ ОБУЧЕНИЯ"))
         root.addView(text("Вставь примеры текста. Модель учится предсказывать следующий символ и обновляет свои веса.", 13, muted))
         trainingInput = edit(
-            "Hello! I am NeuroChat AI. I learn from text examples.\nI can learn patterns and continue short phrases.",
+            "Привет! Я NeuroChat AI. Я учусь на примерах текста.\nЯ могу изучать русский язык и продолжать фразы.",
             "Текст для обучения"
         ).apply { minLines = 5; gravity = Gravity.TOP or Gravity.START }
         root.addView(trainingInput)
@@ -106,7 +106,7 @@ class MainActivity : Activity() {
     private fun refreshStats() {
         if (!::stats.isInitialized) return
         stats.text = "Модель: " + model.modelName +
-            "\nПараметры: " + (95 * 95 + 95) +
+            "\nПараметры: " + (162 * 162 + 162) +
             "\nШаги обучения: " + model.trainingSteps +
             "\nПоследний loss: " + "%.4f".format(model.lastLoss) +
             "\nХранение: на этом устройстве"
