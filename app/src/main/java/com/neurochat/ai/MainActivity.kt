@@ -78,7 +78,7 @@ class MainActivity : Activity() {
         }
 
         // Import the single-model 0.1 save so an update does not erase the user's model.
-        if (bots.isEmpty()) {
+        if (bots.isEmpty() && raw == null) {
             val old = prefs.getString("model", null)
             val imported = runCatching { if (old.isNullOrBlank()) null else NeuralModel.fromJson(old) }.getOrNull()
             val first = imported ?: NeuralModel("Моя первая AI")
@@ -128,10 +128,6 @@ class MainActivity : Activity() {
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Удалить") { _, _ ->
                 bots.removeAll { it.id == bot.id }
-                if (bots.isEmpty()) {
-                    val fresh = NeuralModel("Моя первая AI")
-                    bots += Bot(UUID.randomUUID().toString(), fresh.modelName, fresh.toJson())
-                }
                 persistBots()
                 showBotList()
             }.show()
