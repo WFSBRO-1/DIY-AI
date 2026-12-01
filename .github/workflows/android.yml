@@ -26,10 +26,12 @@ jobs:
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Generate bundled Russian starter corpus
+        run: python3 tools/generate_starter_corpus.py app/src/main/assets/NeuroChat_RU_Starter_Corpus.txt
       - name: Build APK
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: NeuroChat-AI-0.1-debug
+          name: NeuroChat-AI-0.2-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
