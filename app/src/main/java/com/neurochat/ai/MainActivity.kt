@@ -13,6 +13,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -45,6 +47,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var chatInput: EditText
     private lateinit var trainingInput: EditText
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var trainingInProgress = false
 
     private val bg = Color.rgb(9, 11, 22)
     private val surface = Color.rgb(20, 24, 43)
@@ -438,14 +442,52 @@ class MainActivity : Activity() {
             }
         }
         page.addView(section("ОБУЧЕНИЕ", "Активная модель: " + bot.name), params(22))
-        page.addView(text("Текущий движок 0.1 — символьная экспериментальная модель, а не Transformer. Импорт корпусов уже работает; полноценный LLM-тренер будет подключён следующим этапом.", 13, muted), params(6))
-        val notice = card()
-        notice.addView(text("Важно: LLM-обучение ещё не подключено", 16, white, true))
-        notice.addView(text("Текущая символьная модель 0.1 не является Transformer. Импортированный корпус сохранён и готов для следующего этапа — собственного токенизатора, Transformer и настоящего обучения с Backpropagation и AdamW. Мы не будем выдавать обучение старой игрушечной модели за обучение LLM.", 13, muted).apply { setPadding(0, dp(8), 0, 0) })
-        page.addView(notice, params(12))
-        page.addView(text("Параметры старой модели: " + (162 * 162 + 162) + "\nШаги обучения: " + model.trainingSteps + "\nПоследний loss: " + "%.4f".format(model.lastLoss), 13, white).apply { setPadding(0, dp(14), 0, 0) }, params(8))
-        status = text("Корпуса хранятся локально", 12, green)
-        page.addView(status, params(12))
+        page.addView(text("Экспериментальный символьный движок 0.1. Это настоящее обновление его весов, но пока НЕ Transformer и НЕ полноценная LLM. За один запуск обрабатывается до 5 000 символов корпуса.", 13, muted), params(6))
+        val settings = card()
+        settings.addView(text("ЭПОХИ (1–20)", 12, accent, true))
+        val epochsField = edit("5", "Количество эпох").apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        settings.addView(epochsField, params(6))
+        settings.addView(text("LEARNING RATE (0.001–0.2)", 12, accent, true).apply { setPadding(0, dp(12), 0, 0) })
+        val rateField = edit("0.03", "Learning rate").apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        settings.addView(rateField, params(6))
+        page.addView(settings, params(12))
+        val stats = text("Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nПоследний loss: ${"%.4f".format(model.lastLoss)}", 13, white)
+        page.addView(stats, params(10))
+        status = text("Готово к обучению", 12, green)
+        page.addView(status, params(8))
+        page.addView(action("▶  Начать обучение", true) {
+            if (trainingInProgress) return@action
+            val dataset = readAllCorpusText()
+            if (dataset.length < 2) {
+                status.text = "Добавь непустой TXT-корпус"
+                return@action
+            }
+            val epochs = epochsField.text.toString().toIntOrNull()?.coerceIn(1, 20) ?: 5
+            val rate = rateField.text.toString().toFloatOrNull()?.coerceIn(0.001f, 0.2f) ?: 0.03f
+            trainingInProgress = true
+            status.text = "Обучение запущено…"
+            Thread {
+                val result = runCatching {
+                    model.train(dataset, epochs, rate) { epoch, loss ->
+                        mainHandler.post {
+                            status.text = "Эпоха $epoch/$epochs • loss: ${"%.4f".format(loss)}"
+                        }
+                    }
+                }
+                mainHandler.post {
+                    trainingInProgress = false
+                    result.onSuccess { loss ->
+                        bot.modelJson = model.toJson()
+                        persistBots()
+                        status.text = "Обучение завершено • loss: ${"%.4f".format(loss)}"
+                        stats.text = "Параметров: 26 406\nШагов обучения: ${model.trainingSteps}\nПоследний loss: ${"%.4f".format(model.lastLoss)}"
+                    }.onFailure { error ->
+                        status.text = "Ошибка обучения: ${error.message ?: "неизвестная ошибка"}"
+                    }
+                }
+            }.start()
+        }, params(12))
+        page.addView(text("Примечание: текущая модель учится предсказывать следующий символ по предыдущему. Для осмысленного диалога следующим этапом станет собственный Transformer с контекстным attention, backpropagation и AdamW.", 12, muted).apply { setPadding(0, dp(12), 0, 0) }, params(8))
     }
 
     private fun page(): LinearLayout {
